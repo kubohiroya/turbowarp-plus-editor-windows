@@ -16,7 +16,9 @@ TurboWarp Plus Editor のページ内に浮かぶ窓、そのタイトルバー�
 | `DockablePanel` | 元の位置から窓へ移り、戻ってこられる内容 |
 | `EditorFullscreenButton` | body のポータルに描くメニューやダイアログも含めて、文書全体を全画面にする。全画面が使えない環境では何も描画しない |
 | `IconMenuButton` | 文字のラベルが入らないツールバー向けに、アイコンのボタンから項目のメニューを開く。矢印キー・Home・End・Escape で操作できる |
-| `dialogAction(button, action)`・`dialogActions(document, ...buttons)` | ダイアログの下端に操作ボタンを並べる。`cancel`・`close`・`confirm`・`delete` の種類に合わせてアイコンが付く |
+| `createPlusDialog(document, options)`・`PlusDialogFrame` | すべての追加機能が使うダイアログの枠。GUI のモーダルと同じ形で、見出し帯（`--ui-modal-header-background`）の中央に見出し、右端に丸い×を置く。×は文字を出さず、翻訳した `closeLabel` を `title` と `aria-label` にする。Esc は×と同じに働き、背景のクリックでは閉じない。`dismissible: false` は×を出さず Esc も無視する。大きさは `small`・`medium`・`large`・`full` |
+| `confirmDialog(document, options)` | `window.confirm` の置き換え。同じ枠に本文とキャンセル・確定（`destructive` なら削除）を置き、確定のときだけ `true` で解決する |
+| `dialogAction(button, action)`・`dialogActions(document, ...buttons)`・`PlusDialogActions` | ダイアログの下端に操作ボタンを並べる。キャンセルを左、主操作を右に置く。`cancel`・`confirm`・`delete` の種類に合わせてアイコンが付き、枠の中では確定と削除を塗りつぶす。`close` は下端に×を置く古い形で、新しいダイアログでは使わない（閉じる操作は見出し帯の×に置く） |
 
 ## 部品を持たない export
 

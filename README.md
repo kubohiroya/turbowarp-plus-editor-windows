@@ -16,7 +16,9 @@ Windows that float inside the TurboWarp Plus Editor page, their title bars, and 
 | `DockablePanel` | Content that can leave its place for a window and return |
 | `EditorFullscreenButton` | Puts the whole document, including menus and dialogs in body portals, into full screen. Renders nothing where full screen is unavailable |
 | `IconMenuButton` | An icon button that opens a menu of items, for toolbars where a text label does not fit. Works with the arrow keys, Home, End and Escape |
-| `dialogAction(button, action)` and `dialogActions(document, ...buttons)` | Lay out the buttons at the foot of a dialog, with an icon for each kind: `cancel`, `close`, `confirm` or `delete` |
+| `createPlusDialog(document, options)` and `PlusDialogFrame` | The dialog frame every feature uses. It takes the shape of the GUI modal: a header bar (`--ui-modal-header-background`) with the title in the middle and a round × at the end. The × shows no text; the translated `closeLabel` becomes its `title` and `aria-label`. Esc does what the × does, and a backdrop click does nothing. `dismissible: false` drops the × and ignores Esc. Sizes: `small`, `medium`, `large`, `full` |
+| `confirmDialog(document, options)` | Replaces `window.confirm`: the same frame with a message, Cancel and a confirm (or, with `destructive`, delete) button. Resolves `true` only for the confirm button |
+| `dialogAction(button, action)`, `dialogActions(document, ...buttons)` and `PlusDialogActions` | Lay out the buttons at the foot of a dialog, Cancel first and the main action last, with an icon for each kind: `cancel`, `confirm` or `delete`. Inside the frame, confirm and delete are filled. `close` is the older × at the foot; new dialogs do not use it and close from the × in the header bar |
 
 ## Exports without components
 

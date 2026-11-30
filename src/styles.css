@@ -372,6 +372,152 @@
 }
 
 /*
+ * The dialog frame (createPlusDialog / PlusDialogFrame). It takes the shape of the GUI's modal so a
+ * feature dialog sits beside a GUI dialog without looking foreign: a header bar in the modal header
+ * colour with the title centred and a round × at the end, a translucent 4px border and .5rem corners.
+ */
+
+.tw-plus-dialog {
+    --tw-plus-dialog-width: 36rem;
+    box-sizing: border-box;
+    inline-size: min(var(--tw-plus-dialog-width), calc(100vw - 2rem));
+    max-block-size: calc(100dvh - 2rem);
+    padding: 0;
+    overflow: hidden;
+    border: 4px solid var(--ui-white-transparent, hsla(0, 100%, 100%, .25));
+    border-radius: .5rem;
+    color: var(--ui-modal-foreground, #575e75);
+    background: var(--ui-modal-background, #fff);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+.tw-plus-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.tw-plus-dialog * {
+    box-sizing: border-box;
+}
+
+.tw-plus-dialog[data-size="small"] { --tw-plus-dialog-width: 26rem; }
+.tw-plus-dialog[data-size="large"] { --tw-plus-dialog-width: 60rem; }
+.tw-plus-dialog[data-size="full"] {
+    inline-size: calc(100vw - 2rem);
+    block-size: calc(100dvh - 2rem);
+}
+
+.tw-plus-dialog::backdrop {
+    background: var(--ui-modal-overlay, rgba(0, 0, 0, .4));
+}
+
+.tw-plus-dialog__header {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    block-size: 3.125rem;
+    padding-inline: 3.5rem;
+    color: var(--ui-modal-header-foreground, #fff);
+    background: var(--ui-modal-header-background, var(--looks-secondary, #855cd6));
+}
+
+.tw-plus-dialog__title {
+    margin: 0;
+    overflow: hidden;
+    font-size: 1rem;
+    font-weight: normal;
+    letter-spacing: .4px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tw-plus-dialog__close {
+    position: absolute;
+    inset-inline-end: 1rem;
+    display: grid;
+    place-items: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: inherit;
+    background: var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
+    box-shadow: 0 0 0 2px var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
+    cursor: pointer;
+    transition: transform .15s ease-out, box-shadow .15s ease-out;
+}
+
+.tw-plus-dialog__close svg {
+    inline-size: .875rem;
+    block-size: .875rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+}
+
+.tw-plus-dialog__close:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 4px var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
+}
+
+.tw-plus-dialog__close:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.tw-plus-dialog__body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: auto;
+    padding: 1.5rem 2.25rem;
+}
+
+.tw-plus-dialog__message {
+    margin: 0;
+}
+
+.tw-plus-dialog .tw-plus-dialog-actions {
+    margin-block-start: 1.5rem;
+}
+
+.tw-plus-dialog .tw-plus-dialog-actions > button {
+    padding: .75rem 1rem;
+    border: 1px solid var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
+    border-radius: .25rem;
+    color: var(--text-primary, #575e75);
+    background: var(--ui-white, #fff);
+    font: inherit;
+    font-size: .85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tw-plus-dialog .tw-plus-dialog-actions > button:is([data-dialog-action="confirm"], [data-dialog-action="delete"]) {
+    border-color: var(--looks-secondary, #855cd6);
+    color: #fff;
+    background: var(--looks-secondary, #855cd6);
+}
+
+.tw-plus-dialog .tw-plus-dialog-actions > button[data-dialog-action="delete"] {
+    border-color: var(--error-primary, #d9363e);
+    background: var(--error-primary, #d9363e);
+}
+
+.tw-plus-dialog .tw-plus-dialog-actions > button:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+.tw-plus-dialog .tw-plus-dialog-actions > button:focus-visible {
+    outline: 2px solid var(--looks-secondary, #855cd6);
+    outline-offset: 2px;
+}
+
+/*
  * Dialog backdrop. The GUI's light theme sets --ui-modal-overlay to the accent
  * colour at 90% opacity as an inline style on <html>, which hides the project
  * behind a flat accent fill. Override it with a quiet translucent dark tone in

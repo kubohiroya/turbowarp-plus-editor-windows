@@ -10,6 +10,10 @@ export type {InternalWindowRequest} from './window-desktop.js';
 
 export {IconMenuButton} from './icon-menu-button.js';
 export {dialogAction, dialogActions} from './dialog-actions.js';
+export {closeIcon, confirmDialog, createPlusDialog} from './dialog.js';
+export {PlusDialogActions, PlusDialogFrame} from './plus-dialog.js';
 
 export type {IconMenuButtonProps, IconMenuItem} from './icon-menu-button.js';
 export type {DialogAction} from './dialog-actions.js';
+export type {ConfirmDialogOptions, PlusDialog, PlusDialogOptions, PlusDialogSize} from './dialog.js';
+export type {PlusDialogFrameProps} from './plus-dialog.js';
