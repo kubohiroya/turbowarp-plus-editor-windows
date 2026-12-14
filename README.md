@@ -34,6 +34,18 @@ The stylesheet also sets the backdrop behind GUI dialogs (`--ui-modal-overlay`) 
 
 React 16.14 or later is supported, because the Editor mounts these components in the GUI's React 16.
 
+## Functions in `./surfaces`, `./transfer` and the dialog
+
+| Export | Role |
+| --- | --- |
+| `createSurface(host, onState)` | Drives one surface through `docked`, `opening` and `external` states, reporting each state to `onState`. Returns `{undock, dock}`. Call `undock(request)` synchronously from a user gesture, because browsers open windows only from one |
+| `disconnectCause(signal)` | Reads why a surface disconnected from its `disconnected` signal: `child-closed`, `parent-closed`, `navigated` or `peer-disconnected`. This tells a window the user closed from one that went away because the editor was closing |
+| `createPendingEdits()`, `pendingSurfaceEdits` and `flushPendingSurfaceEdits({timeoutMs})` | A view that holds edits outside the main document registers a collector with `register(source)`. Saving, returning to the normal layout and quitting call `flush` first (5 seconds by default); a collector that fails or times out stays registered and `flush` throws an `AggregateError`, so the edit is not lost |
+| `createSurfaceRecovery(storage, options?)` and `recordSurface(recovery, id, state, external)` | Remember which panels were open in an external window when the editor closed (kept in `storage` under `tw-plus:external-surfaces`), so the user can reopen them one at a time after a restart. `lost()`, `isLost(id)`, `subscribe()` and `dismiss(id)` read and clear that record |
+| `createTransferSession(session, {lifetimeMs?, now?})` | The source of copy transfers between windows (a reference lives 60 seconds by default). `offer(kind, read)` returns a reference to put in `dataTransfer` under `transferMime` (`application/x-turbowarp-editor-transfer`); `receive(raw, {session, id}, apply)` resolves `applied`, `rejected`, `cancelled` or `failed`; `cancel(id)`, `discard(id)`, `close()`, `retire()` and `settled()` end offers. `retire()` stops new offers but lets drops already claimed finish |
+| `readReference(raw)` | Parses a reference string, returning `null` unless it is a valid version 1 copy reference |
+| `createPlusDialog(document, options)` | `options` are `title`, `closeLabel` (required while the dialog is dismissible), `size`, `dismissible`, `className` and `onRequestClose`. The latter runs on × and Esc instead of closing at once, so a caller can ask before discarding work. It returns `{dialog, title, body, actions(...buttons), showModal(), close()}` |
+
 ## Verification
 
 Run `npm test` to build the package, check that it uses no React API newer than 16.14, and render each component.
