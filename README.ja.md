@@ -34,6 +34,18 @@ TurboWarp Plus Editor のページ内に浮かぶ窓、そのタイトルバー�
 
 Editor は GUI の React 16 にこれらを描画するので、React 16.14 以降に対応する。
 
+## `./surfaces`・`./transfer`・ダイアログの関数
+
+| export | 役割 |
+| --- | --- |
+| `createSurface(host, onState)` | 1つの表示先を `docked`・`opening`・`external` の状態で動かし、状態の変化を `onState` に伝える。`{undock, dock}` を返す。ブラウザーは利用者の操作の中でしか窓を開けないので、`undock(request)` はその操作の中で同期的に呼ぶ |
+| `disconnectCause(signal)` | 表示先の `disconnected` シグナルから切断の理由（`child-closed`・`parent-closed`・`navigated`・`peer-disconnected`）を読む。利用者が閉じた窓と、エディターの終了で消えた窓を区別できる |
+| `createPendingEdits()`・`pendingSurfaceEdits`・`flushPendingSurfaceEdits({timeoutMs})` | 本体の document の外に編集を持つビューは、`register(source)` で回収用の関数を登録する。保存・通常レイアウトへの復帰・終了の前に `flush` を呼ぶ（既定の待ちは5秒）。失敗または時間切れの関数は登録されたままで、`flush` は `AggregateError` を投げるので、編集は失われない |
+| `createSurfaceRecovery(storage, options?)`・`recordSurface(recovery, id, state, external)` | エディターを閉じたときに別窓で開いていたパネルを覚え（`storage` の `tw-plus:external-surfaces` に保存）、再起動後に1つずつ開き直せるようにする。`lost()`・`isLost(id)`・`subscribe()`・`dismiss(id)` でその記録を読み、消す |
+| `createTransferSession(session, {lifetimeMs?, now?})` | 窓をまたぐコピー転送の送り側（参照の寿命は既定で60秒）。`offer(kind, read)` が、`dataTransfer` に `transferMime`（`application/x-turbowarp-editor-transfer`）で載せる参照を返す。`receive(raw, {session, id}, apply)` は `applied`・`rejected`・`cancelled`・`failed` のどれかで完了する。`cancel(id)`・`discard(id)`・`close()`・`retire()`・`settled()` で提供を終える。`retire()` は新しい提供を止めるが、すでに受け付けたドロップは完了させる |
+| `readReference(raw)` | 参照の文字列を解析する。版1のコピー参照として正しくなければ `null` |
+| `createPlusDialog(document, options)` | `options` は `title`、`closeLabel`（閉じられるダイアログでは必須）、`size`、`dismissible`、`className`、`onRequestClose`。`onRequestClose` は × と Esc ですぐに閉じる代わりに呼ばれ、作業を捨てる前に確認できる。戻り値は `{dialog, title, body, actions(...buttons), showModal(), close()}` |
+
 ## 検証
 
 `npm test` でビルドし、React 16.14 より新しい API を使っていないことと、各部品が描画できることを確かめる。
