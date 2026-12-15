@@ -107,6 +107,9 @@ test('the React frame renders the same markup', () => {
     assert.match(markup, /<div class="tw-plus-dialog__body"><p>body<\/p><div class="tw-plus-dialog-actions"><button data-dialog-action="cancel">キャンセル<\/button><\/div><\/div><\/dialog>$/);
     const blocking = renderToStaticMarkup(React.createElement(PlusDialogFrame, {title: 'Loading', dismissible: false}));
     assert.doesNotMatch(blocking, /tw-plus-dialog__close/);
+    // A busy frame keeps its × in place, disabled.
+    const busy = renderToStaticMarkup(React.createElement(PlusDialogFrame, {title: 'Merge plans', closeLabel: 'Close', dismissible: false}));
+    assert.match(busy, /<button type="button" class="tw-plus-dialog__close" title="Close" aria-label="Close" disabled="">/);
 });
 
 test('the frame takes its colours and shape from the GUI modal tokens', async () => {
