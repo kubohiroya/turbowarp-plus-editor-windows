@@ -10,6 +10,7 @@ export interface PlusDialogFrameProps {
     title: React.ReactNode;
     closeLabel?: string;
     size?: PlusDialogSize;
+    /** false: Esc does nothing and the × (when there is a closeLabel) is disabled, e.g. while the dialog is busy. */
     dismissible?: boolean;
     /** × and Esc call this. The caller unmounts the frame (or keeps it, to ask first). */
     onRequestClose?(): void;
@@ -50,8 +51,10 @@ export function PlusDialogFrame({title, closeLabel, size = 'medium', dismissible
         }}>
         <header className="tw-plus-dialog__header">
             <h2 className="tw-plus-dialog__title" id={titleId}>{title}</h2>
-            {dismissible ? <button type="button" className="tw-plus-dialog__close" title={closeLabel} aria-label={closeLabel}
-                onClick={() => requestClose.current?.()}><CloseIcon /></button> : null}
+            {/* A frame that cannot be closed for now (it is busy) keeps its × disabled, so the header does not change.
+                Without a closeLabel it never had one. */}
+            {dismissible || closeLabel ? <button type="button" className="tw-plus-dialog__close" title={closeLabel} aria-label={closeLabel}
+                disabled={!dismissible} onClick={() => requestClose.current?.()}><CloseIcon /></button> : null}
         </header>
         <div className="tw-plus-dialog__body">
             {children}

@@ -459,7 +459,12 @@
     stroke-linecap: round;
 }
 
-.tw-plus-dialog__close:hover {
+.tw-plus-dialog__close:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+.tw-plus-dialog__close:hover:not(:disabled) {
     transform: scale(1.1);
     box-shadow: 0 0 0 4px var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
 }
