@@ -210,7 +210,8 @@ export function recordSurface<T>(recovery: SurfaceRecovery | null | undefined, i
  * A surface in a browser window or tab: the page at `page` (with a ticket in its hash) announces
  * itself with `stage2/ready`, receives a `MessagePort` with `stage2/connect`, and replies
  * `stage2/connected` once its `#mount` exists. Closing either window, or navigating the child away,
- * disconnects with the cause. Moved from the Plus Editor's `site/editor-backpack/browser-host.ts`
+ * disconnects with the cause. `onWindow`, when given, receives the child window once it is ready and
+ * returns a cleanup that runs once when the surface closes for any reason. Moved from the Plus Editor's `site/editor-backpack/browser-host.ts`
  * (kubohiroya/turbowarp-plus-editor#741).
  */
 export interface MountedSurface {
@@ -227,7 +228,8 @@ export function createBrowserHost(
     show: (url: URL, ticket: string) => Window | null,
     page = 'code-popout.html',
     detachOpener = false,
-    synchronousPageHide = false
+    synchronousPageHide = false,
+    onWindow?: (window: Window) => () => void
 ): SurfaceHost<OpenRequest, MountedSurface> {
     return {
         open({timeoutMs = 5000, skipHandshake = false} = {}): SurfaceConnection<MountedSurface> | null {
@@ -242,6 +244,7 @@ export function createBrowserHost(
             let connectedDocument: Document | undefined;
             let mounted = false;
             let closed = false;
+            let release: (() => void) | undefined;
             let resolve!: (target: MountedSurface) => void;
             let reject!: (error: Error) => void;
             const ready = new Promise<MountedSurface>((ok, fail) => {
@@ -262,6 +265,9 @@ export function createBrowserHost(
                 channel.port2.close();
                 reject(new Error('Surface closed'));
                 child?.close();
+                const done = release;
+                release = undefined;
+                done?.();
             }
 
             function disconnect(cause: DisconnectCause) {
@@ -307,6 +313,9 @@ export function createBrowserHost(
                 if (synchronousPageHide) connectedDocument.defaultView?.addEventListener('pagehide', childClosed, {once: true});
                 mounted = true;
                 parent.clearTimeout(deadline);
+                // The caller learns about the window once it is usable, and its cleanup runs once on close.
+                const opened = connectedDocument.defaultView;
+                if (onWindow && opened) release = onWindow(opened);
                 resolve({mount, port: channel.port1});
             }
             channel.port1.addEventListener('message', handlePort);
