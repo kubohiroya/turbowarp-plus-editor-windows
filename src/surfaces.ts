@@ -77,7 +77,8 @@ export function createSurface<Request, Target>(
     return {undock, dock};
 }
 
-export type PendingEditSource = () => unknown;
+/** `leaving` is set while the page is being closed, when the focus must not move back at once. */
+export type PendingEditSource = (options?: {leaving?: boolean}) => unknown;
 
 // Views that hold edits or transfers outside the main document register a collector here.
 // Saving, returning to the normal layout and quitting call `flush` first. A failed collector
@@ -90,10 +91,21 @@ export function createPendingEdits() {
             return () => {sources.delete(source);};
         },
         get size() {return sources.size;},
+        /**
+         * Start every collector at once, for a moment that cannot wait, such as `beforeunload`. What a collector
+         * does synchronously is done on return; its failure does not stop the others.
+         */
+        collectNow() {
+            for (const source of [...sources]) {
+                try {
+                    Promise.resolve(source({leaving: true})).catch(() => {});
+                } catch { /* The next `flush` reports it. */ }
+            }
+        },
         async flush({timeoutMs = 5000}: {timeoutMs?: number} = {}) {
             const results = await Promise.allSettled([...sources].map(source => new Promise((resolve, reject) => {
                 const timer = setTimeout(() => reject(new Error('Pending edits were not collected in time')), timeoutMs);
-                Promise.resolve().then(source).then(resolve, reject).finally(() => clearTimeout(timer));
+                Promise.resolve().then(() => source()).then(resolve, reject).finally(() => clearTimeout(timer));
             })));
             const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
             if (errors.length) throw new AggregateError(errors, 'Pending edits in other windows could not be collected');

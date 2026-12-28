@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {JSDOM} from 'jsdom';
-import {connectOpenerDocument} from '../dist/opener-document.js';
+import {commitBeforeLeaving, connectOpenerDocument} from '../dist/opener-document.js';
 import {flushPendingSurfaceEdits, pendingSurfaceEdits} from '../dist/surfaces.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -423,4 +423,53 @@ test('a document whose window was closed by force answers with the opener window
     assert.equal(child.document.defaultView, opener);
     disconnect();
     assert.equal(child.document.defaultView, null);
+});
+
+test('typed text is committed in every window before the page decides whether to warn', async () => {
+    const {opener, child, view} = windows();
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    let changed = false;
+    const asked: boolean[] = [];
+    // The GUI's own handler is there first.
+    opener.onbeforeunload = () => { asked.push(changed); };
+    const stop = commitBeforeLeaving(opener as unknown as Window);
+    const inputs = [opener.document.body, view].map(parent => {
+        const input = parent.appendChild(parent.ownerDocument!.createElement('input'));
+        input.addEventListener('blur', () => { changed = true; });
+        return input;
+    });
+    for (const input of inputs) {
+        changed = false;
+        input.focus();
+        opener.dispatchEvent(new opener.Event('beforeunload', {cancelable: true}));
+        assert.equal(changed, true);
+        // Safari does not ask when the focus moves back before the page is left; typing goes on after that.
+        assert.notEqual(input.ownerDocument.activeElement, input);
+        await new Promise(resolve => setTimeout(resolve));
+        assert.equal(input.ownerDocument.activeElement, input);
+        input.blur();
+    }
+    assert.deepEqual(asked, [true, true]);
+
+    changed = false;
+    stop();
+    inputs[0].focus();
+    opener.dispatchEvent(new opener.Event('beforeunload', {cancelable: true}));
+    assert.equal(changed, false);
+    disconnect();
+});
+
+test('a failing collector does not keep the others from running before leaving', () => {
+    const {opener} = windows();
+    const stop = commitBeforeLeaving(opener as unknown as Window);
+    let collected = 0;
+    const forget = [
+        pendingSurfaceEdits.register(() => { throw new Error('sync'); }),
+        pendingSurfaceEdits.register(async () => { throw new Error('async'); }),
+        pendingSurfaceEdits.register(() => { collected++; })
+    ];
+    opener.dispatchEvent(new opener.Event('beforeunload'));
+    assert.equal(collected, 1);
+    for (const stopSource of forget) stopSource();
+    stop();
 });
