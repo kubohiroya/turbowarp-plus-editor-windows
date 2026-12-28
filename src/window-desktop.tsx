@@ -13,6 +13,8 @@ export interface InternalWindowRequest {
     rememberPlacement?: boolean;
     layer?: 'utility';
     closeLabel?: string;
+    /** The view the window takes over. The window first opens over it, clear of what stands beside it. */
+    near?: Element | null;
     onActivate?: () => void;
     onMinimize?: () => void;
 }
@@ -98,6 +100,12 @@ function fit(rect: WindowRect, area: WindowSize) {
         y: Math.min(Math.max(0, rect.y), area.height - height),
         width, height
     };
+}
+
+function startingPoint(desktop: Element | null, near: Element | null | undefined, offset: number) {
+    if (!desktop || !near) return {x: 56 + offset, y: 64 + offset};
+    const area = desktop.getBoundingClientRect(), view = near.getBoundingClientRect();
+    return {x: Math.max(0, view.left - area.left) + 16 + offset, y: Math.max(0, view.top - area.top) + 16 + offset};
 }
 
 function changeBy(rect: WindowRect, area: WindowSize, dx: number, dy: number, resize: boolean) {
@@ -226,7 +234,7 @@ export function WindowDesktop({locale = 'en', layoutMenu = false, children}: {
     useLayoutEffect(() => { committed.current = records; }, [records]);
 
     const host = useMemo<WindowHost>(() => ({
-        open({id, title, openExternal, rememberPlacement, onDuplicate, onActivate, onMinimize, closeLabel, layer}) {
+        open({id, title, openExternal, rememberPlacement, onDuplicate, onActivate, onMinimize, closeLabel, layer, near}) {
             if (!live.current || entries.current.has(id)) return null;
             const controller = new AbortController();
             let resolve!: (value: InternalWindowMount) => void;
@@ -261,7 +269,8 @@ export function WindowDesktop({locale = 'en', layoutMenu = false, children}: {
             entries.current.set(id, entry);
             const offset = (entries.current.size - 1) * 24;
             const placement = rememberPlacement && placements.current.get(id);
-            const rect = placement ? placement.rect : {x: 56 + offset, y: 64 + offset, width: 540, height: 280};
+            const rect = placement ? placement.rect :
+                {...startingPoint(element.current, near, offset), width: 540, height: 280};
             setRecords(items => [...items, {entry, mode: placement ? placement.mode : 'normal',
                 restoreMode: 'normal', order: nextOrder(items), rect}]);
             return {
