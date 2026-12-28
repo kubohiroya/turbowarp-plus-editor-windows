@@ -252,6 +252,27 @@ function showDialogs(child: Document, opener: Document, view: Window & typeof gl
 }
 
 /**
+ * Tell the handlers of `element` in the opener that it lost the focus. All of the content around it moves there
+ * for that moment, so that a handler that removes the element finds it where it was.
+ */
+function blurInOpener(element: HTMLElement, child: Document, view: Window & typeof globalThis): void {
+    let content: Node = element;
+    while (content.parentNode && content.parentNode !== child.body) content = content.parentNode;
+    if (content.parentNode !== child.body) return;
+    const place = child.createComment('');
+    child.body.replaceChild(place, content);
+    const {body} = view.document;
+    try {
+        body.appendChild(content);
+        element.dispatchEvent(new view.FocusEvent('blur'));
+    } finally {
+        // A handler may have moved the content on already.
+        if (content.parentNode === body) child.body.replaceChild(content, place);
+        else place.remove();
+    }
+}
+
+/**
  * The inputs of the Scratch GUI keep what is typed until they lose the focus. Commit that text when the
  * project is about to be saved, and when the window closes, which does not always take the focus first.
  */
@@ -268,6 +289,8 @@ function commitInputs(child: Document, view: Window & typeof globalThis): () => 
         element.blur?.();
         // An element of a closed window has no focus left to lose, so its handlers are told directly.
         if (focused) element.dispatchEvent(new view.FocusEvent('blur'));
+        // A window closed by force no longer delivers events, not even these.
+        if (focused) blurInOpener(element, child, view);
         focused = null;
         return element;
     };
