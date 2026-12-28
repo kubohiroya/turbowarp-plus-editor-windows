@@ -20,6 +20,7 @@ import {pendingSurfaceEdits} from './surfaces.js';
  * - an input being typed into there is committed before the project is saved and when the window closes,
  * - the other document still has a window, the editor's, after its own was closed by force,
  * - canvases created in the other document pass `instanceof HTMLCanvasElement` (paper.js checks it),
+ * - canvases there that follow the window size (`resize`, as paper.js reads it) follow their size in that window,
  * - optionally, styles the editor adds after the window opened are copied to it.
  */
 export interface OpenerDocumentOptions {
@@ -186,6 +187,70 @@ function keepWindow(child: Document, view: Window & typeof globalThis): () => vo
         configurable: true, get: () => Reflect.get(prototype, 'defaultView', child) ?? view
     });
     return () => { delete (child as {defaultView?: unknown}).defaultView; };
+}
+
+/** Draw one pixel over itself. Chromium shows nothing of a canvas moved to another window until it is drawn on. */
+function showAgain(canvas: HTMLCanvasElement): void {
+    try {
+        const context = canvas.getContext('2d');
+        context?.putImageData(context.getImageData(0, 0, 1, 1), 0, 0);
+    } catch {
+        // An empty canvas has no pixels, and those of a canvas with foreign images cannot be read.
+    }
+}
+
+/**
+ * paper.js sizes a canvas with a `resize` attribute when the opener's window is resized, which says nothing about a
+ * canvas in another window. Report a resize there when such a canvas arrives in `child`, changes its size, or returns.
+ */
+function followCanvasSizes(child: Document, opener: Document, view: Window & typeof globalThis): () => void {
+    const childView = child.defaultView as (Window & typeof globalThis) | null;
+    if (!childView?.ResizeObserver || !childView.MutationObserver || !view.ResizeObserver) return () => {};
+    const canvases = new Set<HTMLCanvasElement>();
+    const arrived = new Set<HTMLCanvasElement>();
+    const report = (moved: HTMLCanvasElement[]) => {
+        view.dispatchEvent(new view.Event('resize'));
+        // A canvas that keeps its size is not drawn again by the resize.
+        moved.forEach(showAgain);
+    };
+    // An observer reports every canvas once when it starts, after the layout around it is done.
+    const sizes = new childView.ResizeObserver(() => {
+        const moved = [...arrived];
+        arrived.clear();
+        report(moved);
+    });
+    const returned = new view.ResizeObserver(entries => {
+        const home = entries.map(entry => entry.target as HTMLCanvasElement)
+            .filter(canvas => canvas.isConnected && canvas.ownerDocument === opener);
+        for (const canvas of home) returned.unobserve(canvas);
+        if (home.length) report(home);
+    });
+    const update = () => {
+        for (const canvas of canvases) {
+            if (canvas.isConnected && canvas.ownerDocument === child) continue;
+            canvases.delete(canvas);
+            arrived.delete(canvas);
+            sizes.unobserve(canvas);
+            if (canvas.isConnected && canvas.ownerDocument === opener) returned.observe(canvas);
+        }
+        for (const canvas of child.querySelectorAll<HTMLCanvasElement>('canvas[resize]')) {
+            if (canvases.has(canvas)) continue;
+            canvases.add(canvas);
+            arrived.add(canvas);
+            returned.unobserve(canvas);
+            sizes.observe(canvas);
+        }
+    };
+    const content = new childView.MutationObserver(update);
+    content.observe(child, {childList: true, subtree: true});
+    update();
+    return () => {
+        content.disconnect();
+        sizes.disconnect();
+        // The content goes back to the opener only after this.
+        for (const canvas of canvases) returned.observe(canvas);
+        canvases.clear();
+    };
 }
 
 // The dialogs of each opener's body that are shown in another window.
@@ -428,6 +493,7 @@ export function connectOpenerDocument(child: Document, {
     stops.push(listenWithReact(child));
     stops.push(acceptCanvases(view, child.defaultView));
     stops.push(keepWindow(child, view));
+    stops.push(followCanvasSizes(child, opener, view));
     if (mirrorNewStyles) stops.push(mirrorStyles(child, opener));
     // Last, so that it is the first to stop: the editor still hears the input's events then.
     stops.push(commitInputs(child, view));
