@@ -431,7 +431,7 @@ test('typed text is committed in every window before the page decides whether to
     let changed = false;
     const asked: boolean[] = [];
     // The GUI's own handler is there first.
-    opener.onbeforeunload = () => { asked.push(changed); };
+    opener.onbeforeunload = () => changed ? true : undefined;
     const stop = commitBeforeLeaving(opener as unknown as Window);
     const inputs = [opener.document.body, view].map(parent => {
         const input = parent.appendChild(parent.ownerDocument!.createElement('input'));
@@ -441,7 +441,9 @@ test('typed text is committed in every window before the page decides whether to
     for (const input of inputs) {
         changed = false;
         input.focus();
-        opener.dispatchEvent(new opener.Event('beforeunload', {cancelable: true}));
+        const event = new opener.Event('beforeunload', {cancelable: true});
+        opener.dispatchEvent(event);
+        asked.push(event.defaultPrevented);
         assert.equal(changed, true);
         // Safari does not ask when the focus moves back before the page is left; typing goes on after that.
         assert.notEqual(input.ownerDocument.activeElement, input);
@@ -484,22 +486,23 @@ test('typed text that is not committed yet is warned about at once, and committe
         // Safari does not wait for a page that draws itself again first.
         assert.deepEqual([committed, others], [[], 0]);
         await new Promise(resolve => setTimeout(resolve));
-        assert.deepEqual([committed, others], [['typed'], 1]);
+        // The person stayed, so the windows stay as well.
+        assert.deepEqual([committed, others], [['typed'], 0]);
         await new Promise(resolve => setTimeout(resolve));
         assert.equal(input.ownerDocument.activeElement, input);
 
         // It is committed now, so the editor's own handler decides.
         assert.equal(leave(), false);
-        assert.equal(others, 2);
+        assert.equal(others, 1);
         await new Promise(resolve => setTimeout(resolve));
 
         // The page really goes: the others still hear of it, once.
         input.value = 'typed again';
         assert.equal(leave(), true);
         opener.dispatchEvent(new opener.Event('pagehide'));
-        assert.deepEqual([committed.at(-1), others], ['typed again', 3]);
+        assert.equal(others, 2);
         await new Promise(resolve => setTimeout(resolve));
-        assert.equal(others, 3);
+        assert.deepEqual([committed.at(-1), others], ['typed again', 2]);
         others = 0;
         input.remove();
     }
@@ -514,6 +517,34 @@ test('typed text that is not committed yet is warned about at once, and committe
     }
     stop();
     disconnect();
+});
+
+test('the other listeners hear of leaving a changed project only when the page really goes', () => {
+    const {opener} = windows();
+    let changed = true;
+    let others = 0;
+    opener.onbeforeunload = () => changed ? true : undefined;
+    const stop = commitBeforeLeaving(opener as unknown as Window);
+    opener.addEventListener('beforeunload', () => { others++; });
+    const leave = () => {
+        const event = new opener.Event('beforeunload', {cancelable: true});
+        opener.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    assert.deepEqual([leave(), others], [true, 0]);
+    // The person stayed, and leaves later.
+    assert.deepEqual([leave(), others], [true, 0]);
+    opener.dispatchEvent(new opener.Event('pagehide'));
+    opener.dispatchEvent(new opener.Event('pagehide'));
+    assert.equal(others, 1);
+
+    // Stayed, saved, and left without a warning: the listeners hear it at once and not again.
+    assert.deepEqual([leave(), others], [true, 1]);
+    changed = false;
+    assert.deepEqual([leave(), others], [false, 2]);
+    opener.dispatchEvent(new opener.Event('pagehide'));
+    assert.equal(others, 2);
+    stop();
 });
 
 test('a failing collector does not keep the others from running before leaving', () => {
