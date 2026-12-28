@@ -443,9 +443,10 @@ const typedInto = 'input, textarea, [contenteditable]:not([contenteditable="fals
  * loses the focus, and Ctrl+S or Cmd+S does not take it; it also decides in `beforeunload` whether to warn. The text
  * would be missing from the file, or lost without a warning.
  *
- * WebKit closes the page without a warning when `beforeunload` takes longer than about 50 ms. Committing a name draws
- * the editor again, and Dockview closes its windows on that event, which together take that long. So while text is
- * being typed, the page only asks; the commit and the other listeners follow once it stays, or when it really goes.
+ * When the page is going to warn, it only asks. Dockview closes its windows on `beforeunload`, although the person may
+ * stay, so the other listeners hear of it when the page really goes. Text being typed is committed once the person
+ * stays. WebKit also closes the page without a warning when `beforeunload` takes longer than about 50 ms, which the
+ * commit, drawing the editor again, and Dockview together can take.
  *
  * Call it once with the editor's window. Returns a function that stops it.
  */
@@ -460,12 +461,12 @@ export function commitBeforeLeaving(view: Window = window): () => void {
         (options?.leaving ? focusLater : focusAgain)(element);
     });
     const stopWatching = watchTyping(document, view);
+    // Whether the other listeners have yet to hear that the page is left.
     let held = false;
     let delivering = false;
     const deliver = () => {
         if (!held) return;
         held = false;
-        pendingSurfaceEdits.collectNow();
         delivering = true;
         try {
             view.dispatchEvent(new (view as Window & typeof globalThis).Event('beforeunload', {cancelable: true}));
@@ -473,18 +474,23 @@ export function commitBeforeLeaving(view: Window = window): () => void {
             delivering = false;
         }
     };
-    const leave = (event: Event) => {
+    const collect = () => pendingSurfaceEdits.collectNow();
+    // The GUI answers through `onbeforeunload`, which only looks whether the project has changed.
+    const unsaved = (event: BeforeUnloadEvent) => (view.onbeforeunload?.(event) ?? null) !== null || event.defaultPrevented;
+    const leave = (event: BeforeUnloadEvent) => {
         if (delivering) return;
-        if (![...typing.get(view) ?? []].some(typed => typed())) {
-            pendingSurfaceEdits.collectNow();
-            return;
+        held = false;
+        if ([...typing.get(view) ?? []].some(typed => typed()) || unsaved(event)) {
+            setTimeout(collect);
+        } else {
+            collect();
+            if (!unsaved(event)) return;
         }
         event.preventDefault();
         // Older browsers ask only for this.
-        (event as BeforeUnloadEvent).returnValue = true;
+        event.returnValue = true;
         event.stopImmediatePropagation();
         held = true;
-        setTimeout(deliver);
     };
     // In the capture phase it runs before the page's own handlers, whichever was added first.
     view.addEventListener('beforeunload', leave, true);
