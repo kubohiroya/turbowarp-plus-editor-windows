@@ -459,6 +459,63 @@ test('typed text is committed in every window before the page decides whether to
     disconnect();
 });
 
+test('typed text that is not committed yet is warned about at once, and committed after that', async () => {
+    const {opener, child, view} = windows();
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    const stop = commitBeforeLeaving(opener as unknown as Window);
+    const committed: string[] = [];
+    // Dockview closes its windows here, which takes a while.
+    let others = 0;
+    opener.addEventListener('beforeunload', () => { others++; });
+    const leave = () => {
+        const event = new opener.Event('beforeunload', {cancelable: true});
+        opener.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    for (const parent of [opener.document.body, view]) {
+        committed.length = 0;
+        const input = parent.appendChild(parent.ownerDocument!.createElement('input'));
+        // As React 16 keeps the handlers of an element.
+        Object.assign(input, {__reactEventHandlers$test: {onBlur() {}}});
+        input.addEventListener('blur', () => committed.push(input.value));
+        input.focus();
+        input.value = 'typed';
+        assert.equal(leave(), true);
+        // Safari does not wait for a page that draws itself again first.
+        assert.deepEqual([committed, others], [[], 0]);
+        await new Promise(resolve => setTimeout(resolve));
+        assert.deepEqual([committed, others], [['typed'], 1]);
+        await new Promise(resolve => setTimeout(resolve));
+        assert.equal(input.ownerDocument.activeElement, input);
+
+        // It is committed now, so the editor's own handler decides.
+        assert.equal(leave(), false);
+        assert.equal(others, 2);
+        await new Promise(resolve => setTimeout(resolve));
+
+        // The page really goes: the others still hear of it, once.
+        input.value = 'typed again';
+        assert.equal(leave(), true);
+        opener.dispatchEvent(new opener.Event('pagehide'));
+        assert.deepEqual([committed.at(-1), others], ['typed again', 3]);
+        await new Promise(resolve => setTimeout(resolve));
+        assert.equal(others, 3);
+        others = 0;
+        input.remove();
+    }
+    // A search, or a field that does nothing when it loses the focus, is no reason to warn.
+    for (const properties of [{type: 'search', __reactEventHandlers$test: {onBlur() {}}}, {}]) {
+        const field = Object.assign(view.appendChild(child.document.createElement('input')), properties);
+        field.focus();
+        field.value = 'typed';
+        assert.equal(leave(), false);
+        await new Promise(resolve => setTimeout(resolve));
+        field.remove();
+    }
+    stop();
+    disconnect();
+});
+
 test('a failing collector does not keep the others from running before leaving', () => {
     const {opener} = windows();
     const stop = commitBeforeLeaving(opener as unknown as Window);
