@@ -351,6 +351,21 @@ function blurInOpener(element: HTMLElement, child: Document, view: Window & type
     }
 }
 
+function focusAgain(element: HTMLElement): void {
+    if (element.isConnected) element.focus({preventScroll: true});
+}
+
+/**
+ * Go back to `element` once the person has decided to stay, unless they went elsewhere. Safari does not ask at all
+ * when the focus moves back during `beforeunload`.
+ */
+function focusLater(element: HTMLElement): void {
+    setTimeout(() => {
+        const {activeElement, body} = element.ownerDocument;
+        if (!activeElement || activeElement === body) focusAgain(element);
+    });
+}
+
 /**
  * The inputs of the Scratch GUI keep what is typed until they lose the focus. Commit that text when the
  * project is about to be saved, and when the window closes, which does not always take the focus first.
@@ -373,10 +388,10 @@ function commitInputs(child: Document, view: Window & typeof globalThis): () => 
         focused = null;
         return element;
     };
-    const forget = pendingSurfaceEdits.register(() => {
+    const forget = pendingSurfaceEdits.register(options => {
         const element = commit();
         // Saving does not interrupt the typing.
-        if (element?.isConnected) element.focus({preventScroll: true});
+        if (element) (options?.leaving ? focusLater : focusAgain)(element);
     });
     return () => {
         forget();
@@ -384,6 +399,29 @@ function commitInputs(child: Document, view: Window & typeof globalThis): () => 
         child.removeEventListener('focus', focus, true);
         child.removeEventListener('blur', blur, true);
     };
+}
+
+const typedInto = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
+
+/**
+ * Commit what is being typed, in the editor and in its other windows, before the editor asks whether it has
+ * unsaved changes. The Scratch GUI keeps typed text until the input loses the focus, and decides in
+ * `beforeunload` whether to warn, so text typed since the last save would be lost without a warning.
+ *
+ * Call it once with the editor's window. Returns a function that stops it.
+ */
+export function commitBeforeLeaving(view: Window = window): () => void {
+    const commit = () => {
+        const element = view.document.activeElement as HTMLElement | null;
+        if (element?.matches(typedInto)) {
+            element.blur();
+            focusLater(element);
+        }
+        pendingSurfaceEdits.collectNow();
+    };
+    // In the capture phase it runs before the page's own handlers, whichever was added first.
+    view.addEventListener('beforeunload', commit, true);
+    return () => view.removeEventListener('beforeunload', commit, true);
 }
 
 /** Make React 16 listen on `child` for every event it handles. */
