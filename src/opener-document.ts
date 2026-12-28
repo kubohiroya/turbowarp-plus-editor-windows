@@ -366,6 +366,40 @@ function focusLater(element: HTMLElement): void {
     });
 }
 
+// For each editor window, the checks for text that is typed there and in its other windows but not committed yet.
+const typing = new WeakMap<Window, Set<() => boolean>>();
+
+/** Whether React 16 handles `element` losing the focus, as inputs that commit their text then do. */
+function commitsOnBlur(element: Element): boolean {
+    const key = Object.keys(element).find(name => name.startsWith('__reactEventHandlers$'));
+    return Boolean(key && (element as unknown as Record<string, {onBlur?: unknown}>)[key]?.onBlur);
+}
+
+/** Let `view` know whether an input in `document` holds typed text that it commits only when it loses the focus. */
+function watchTyping(document: Document, view: Window): () => void {
+    let input: HTMLInputElement | null = null;
+    let committed = '';
+    const start = (element: Element | null) => {
+        input = element as HTMLInputElement | null;
+        committed = input?.value ?? '';
+    };
+    const focus = (event: Event) => start(event.target as Element);
+    const blur = () => start(null);
+    const typed = () => Boolean(input && input === document.activeElement && typeof input.value === 'string' &&
+        input.type !== 'search' && input.value !== committed && commitsOnBlur(input));
+    start(document.activeElement);
+    document.addEventListener('focus', focus, true);
+    document.addEventListener('blur', blur, true);
+    const checks = typing.get(view) ?? new Set();
+    typing.set(view, checks);
+    checks.add(typed);
+    return () => {
+        checks.delete(typed);
+        document.removeEventListener('focus', focus, true);
+        document.removeEventListener('blur', blur, true);
+    };
+}
+
 /**
  * The inputs of the Scratch GUI keep what is typed until they lose the focus. Commit that text when the
  * project is about to be saved, and when the window closes, which does not always take the focus first.
@@ -404,10 +438,14 @@ function commitInputs(child: Document, view: Window & typeof globalThis): () => 
 const typedInto = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
 
 /**
- * Commit what is being typed in the editor itself when the project is about to be saved, and what is being typed
- * there and in its other windows before the editor asks whether it has unsaved changes. The Scratch GUI keeps typed
- * text until the input loses the focus, and Ctrl+S or Cmd+S does not take it; it also decides in `beforeunload`
- * whether to warn. The text would be missing from the file, or lost without a warning.
+ * Commit what is being typed in the editor itself when the project is about to be saved, and warn before the editor
+ * closes while text is being typed there or in its other windows. The Scratch GUI keeps typed text until the input
+ * loses the focus, and Ctrl+S or Cmd+S does not take it; it also decides in `beforeunload` whether to warn. The text
+ * would be missing from the file, or lost without a warning.
+ *
+ * WebKit closes the page without a warning when `beforeunload` takes longer than about 50 ms. Committing a name draws
+ * the editor again, and Dockview closes its windows on that event, which together take that long. So while text is
+ * being typed, the page only asks; the commit and the other listeners follow once it stays, or when it really goes.
  *
  * Call it once with the editor's window. Returns a function that stops it.
  */
@@ -421,12 +459,41 @@ export function commitBeforeLeaving(view: Window = window): () => void {
         element.blur();
         (options?.leaving ? focusLater : focusAgain)(element);
     });
-    const leave = () => pendingSurfaceEdits.collectNow();
+    const stopWatching = watchTyping(document, view);
+    let held = false;
+    let delivering = false;
+    const deliver = () => {
+        if (!held) return;
+        held = false;
+        pendingSurfaceEdits.collectNow();
+        delivering = true;
+        try {
+            view.dispatchEvent(new (view as Window & typeof globalThis).Event('beforeunload', {cancelable: true}));
+        } finally {
+            delivering = false;
+        }
+    };
+    const leave = (event: Event) => {
+        if (delivering) return;
+        if (![...typing.get(view) ?? []].some(typed => typed())) {
+            pendingSurfaceEdits.collectNow();
+            return;
+        }
+        event.preventDefault();
+        // Older browsers ask only for this.
+        (event as BeforeUnloadEvent).returnValue = true;
+        event.stopImmediatePropagation();
+        held = true;
+        setTimeout(deliver);
+    };
     // In the capture phase it runs before the page's own handlers, whichever was added first.
     view.addEventListener('beforeunload', leave, true);
+    view.addEventListener('pagehide', deliver, true);
     return () => {
         forget();
+        stopWatching();
         view.removeEventListener('beforeunload', leave, true);
+        view.removeEventListener('pagehide', deliver, true);
     };
 }
 
@@ -539,6 +606,7 @@ export function connectOpenerDocument(child: Document, {
     stops.push(keepWindow(child, view));
     stops.push(followCanvasSizes(child, opener, view));
     if (mirrorNewStyles) stops.push(mirrorStyles(child, opener));
+    stops.push(watchTyping(child, view));
     // Last, so that it is the first to stop: the editor still hears the input's events then.
     stops.push(commitInputs(child, view));
     let stopped = false;
