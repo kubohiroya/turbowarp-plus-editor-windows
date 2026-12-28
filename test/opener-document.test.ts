@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {JSDOM} from 'jsdom';
 import {commitBeforeLeaving, connectOpenerDocument} from '../dist/opener-document.js';
-import {flushPendingSurfaceEdits, pendingSurfaceEdits} from '../dist/surfaces.js';
+import {flushPendingSurfaceEdits, pendingSurfaceEdits, unsavedWork} from '../dist/surfaces.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -544,6 +544,28 @@ test('the other listeners hear of leaving a changed project only when the page r
     assert.deepEqual([leave(), others], [false, 2]);
     opener.dispatchEvent(new opener.Event('pagehide'));
     assert.equal(others, 2);
+    stop();
+});
+
+test('leaving with other unsaved work warns, and the other listeners hear of it only when the page really goes', () => {
+    const {opener} = windows();
+    const stop = commitBeforeLeaving(opener as unknown as Window);
+    let others = 0;
+    let dirty = false;
+    opener.addEventListener('beforeunload', () => { others++; });
+    const forget = [unsavedWork.register(() => false), unsavedWork.register(() => dirty)];
+    const leave = () => {
+        const event = new opener.Event('beforeunload', {cancelable: true});
+        opener.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    assert.deepEqual([leave(), others], [false, 1]);
+    dirty = true;
+    assert.deepEqual([leave(), others], [true, 1]);
+    opener.dispatchEvent(new opener.Event('pagehide'));
+    assert.equal(others, 2);
+    for (const run of forget) run();
+    assert.deepEqual([leave(), others], [false, 3]);
     stop();
 });
 

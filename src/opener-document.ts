@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
-import {pendingSurfaceEdits} from './surfaces.js';
+import {pendingSurfaceEdits, unsavedWork} from './surfaces.js';
 
 /**
  * Connects a document in another window to the editor document that renders into it.
@@ -439,7 +439,7 @@ const typedInto = 'input, textarea, [contenteditable]:not([contenteditable="fals
 
 /**
  * Commit what is being typed in the editor itself when the project is about to be saved, and warn before the editor
- * closes while text is being typed there or in its other windows. The Scratch GUI keeps typed text until the input
+ * closes while text is being typed there or in its other windows, or while there is other `unsavedWork`. The Scratch GUI keeps typed text until the input
  * loses the focus, and Ctrl+S or Cmd+S does not take it; it also decides in `beforeunload` whether to warn. The text
  * would be missing from the file, or lost without a warning.
  *
@@ -476,7 +476,8 @@ export function commitBeforeLeaving(view: Window = window): () => void {
     };
     const collect = () => pendingSurfaceEdits.collectNow();
     // The GUI answers through `onbeforeunload`, which only looks whether the project has changed.
-    const unsaved = (event: BeforeUnloadEvent) => (view.onbeforeunload?.(event) ?? null) !== null || event.defaultPrevented;
+    const unsaved = (event: BeforeUnloadEvent) =>
+        (view.onbeforeunload?.(event) ?? null) !== null || event.defaultPrevented || unsavedWork.exists();
     const leave = (event: BeforeUnloadEvent) => {
         if (delivering) return;
         held = false;

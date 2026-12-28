@@ -116,6 +116,20 @@ export function createPendingEdits() {
 export const pendingSurfaceEdits = createPendingEdits();
 export const flushPendingSurfaceEdits = (options?: {timeoutMs?: number}) => pendingSurfaceEdits.flush(options);
 
+const unsavedChecks = new Set<() => boolean>();
+/**
+ * Work that the project does not hold, such as a file being edited in a panel. `commitBeforeLeaving` asks here whether
+ * to warn before the editor closes, so register a quick check. It counts in whichever window the work is shown.
+ */
+export const unsavedWork = {
+    register(check: () => boolean): () => void {
+        const own = () => check();
+        unsavedChecks.add(own);
+        return () => { unsavedChecks.delete(own); };
+    },
+    exists: () => [...unsavedChecks].some(check => check())
+};
+
 export interface RecoveryStorage {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
