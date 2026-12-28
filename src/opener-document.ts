@@ -404,24 +404,30 @@ function commitInputs(child: Document, view: Window & typeof globalThis): () => 
 const typedInto = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
 
 /**
- * Commit what is being typed, in the editor and in its other windows, before the editor asks whether it has
- * unsaved changes. The Scratch GUI keeps typed text until the input loses the focus, and decides in
- * `beforeunload` whether to warn, so text typed since the last save would be lost without a warning.
+ * Commit what is being typed in the editor itself when the project is about to be saved, and what is being typed
+ * there and in its other windows before the editor asks whether it has unsaved changes. The Scratch GUI keeps typed
+ * text until the input loses the focus, and Ctrl+S or Cmd+S does not take it; it also decides in `beforeunload`
+ * whether to warn. The text would be missing from the file, or lost without a warning.
  *
  * Call it once with the editor's window. Returns a function that stops it.
  */
 export function commitBeforeLeaving(view: Window = window): () => void {
-    const commit = () => {
-        const element = view.document.activeElement as HTMLElement | null;
-        if (element?.matches(typedInto)) {
-            element.blur();
-            focusLater(element);
-        }
-        pendingSurfaceEdits.collectNow();
-    };
+    const {document} = view;
+    const forget = pendingSurfaceEdits.register(options => {
+        // A window that lost the focus has already told its input. Saving from another window must not take it back.
+        if (!options?.leaving && !document.hasFocus()) return;
+        const element = document.activeElement as HTMLElement | null;
+        if (!element?.matches(typedInto)) return;
+        element.blur();
+        (options?.leaving ? focusLater : focusAgain)(element);
+    });
+    const leave = () => pendingSurfaceEdits.collectNow();
     // In the capture phase it runs before the page's own handlers, whichever was added first.
-    view.addEventListener('beforeunload', commit, true);
-    return () => view.removeEventListener('beforeunload', commit, true);
+    view.addEventListener('beforeunload', leave, true);
+    return () => {
+        forget();
+        view.removeEventListener('beforeunload', leave, true);
+    };
 }
 
 /** Make React 16 listen on `child` for every event it handles. */

@@ -473,3 +473,36 @@ test('a failing collector does not keep the others from running before leaving',
     for (const stopSource of forget) stopSource();
     stop();
 });
+
+test('an input of the editor itself is committed before saving, and keeps the focus', async () => {
+    const {opener} = windows();
+    const stop = commitBeforeLeaving(opener as unknown as Window);
+    const input = opener.document.body.appendChild(opener.document.createElement('input'));
+    const committed: string[] = [];
+    input.addEventListener('blur', () => committed.push(input.value));
+    input.focus();
+    input.value = 'typed';
+    await flushPendingSurfaceEdits();
+    assert.deepEqual(committed, ['typed']);
+    assert.equal(opener.document.activeElement, input);
+
+    // The person is working in another window, which keeps the focus.
+    opener.document.hasFocus = () => false;
+    await flushPendingSurfaceEdits();
+    assert.deepEqual(committed, ['typed']);
+
+    stop();
+    assert.equal(pendingSurfaceEdits.size, 0);
+});
+
+test('saving leaves a button of the editor alone', async () => {
+    const {opener} = windows();
+    const stop = commitBeforeLeaving(opener as unknown as Window);
+    const button = opener.document.body.appendChild(opener.document.createElement('button'));
+    let blurred = 0;
+    button.addEventListener('blur', () => blurred++);
+    button.focus();
+    await flushPendingSurfaceEdits();
+    assert.equal(blurred, 0);
+    stop();
+});
