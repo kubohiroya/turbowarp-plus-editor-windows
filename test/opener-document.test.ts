@@ -154,6 +154,113 @@ test('canvases from the other window count as canvases of the opener while it is
     assert.equal(canvas instanceof opener.HTMLCanvasElement, false);
 });
 
+// jsdom has no layout. This observer reports what it observes when the test says a frame has passed.
+function withResizeObserver(window: InstanceType<typeof JSDOM>['window']) {
+    const observers = new Set<{targets: Set<Element>; pending: Set<Element>; callback: ResizeObserverCallback}>();
+    Object.assign(window, {ResizeObserver: class {
+        targets = new Set<Element>();
+        pending = new Set<Element>();
+        callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+            this.callback = callback;
+            observers.add(this);
+        }
+        observe(target: Element) { this.targets.add(target); this.pending.add(target); }
+        unobserve(target: Element) { this.targets.delete(target); this.pending.delete(target); }
+        disconnect() { this.targets.clear(); this.pending.clear(); }
+    }});
+    return {
+        resize(target: Element) {
+            for (const observer of observers) if (observer.targets.has(target)) observer.pending.add(target);
+        },
+        frame() {
+            for (const observer of observers) {
+                const entries = [...observer.pending].map(target => ({target}) as ResizeObserverEntry);
+                observer.pending.clear();
+                if (entries.length) observer.callback(entries, observer as unknown as ResizeObserver);
+            }
+        }
+    };
+}
+
+function drawnCanvas(document: Document, resize = true) {
+    const canvas = document.createElement('canvas');
+    if (resize) canvas.setAttribute('resize', 'true');
+    const pixel = {};
+    const drawn: unknown[] = [];
+    canvas.getContext = (() => ({getImageData: () => pixel, putImageData: (data: unknown) => drawn.push(data)})) as never;
+    return {canvas, pixel, drawn};
+}
+
+test('a canvas that follows the window size follows its size in the other window, and again when it returns', async () => {
+    const {opener, child, view} = windows();
+    const openerLayout = withResizeObserver(opener);
+    const childLayout = withResizeObserver(child);
+    let resizes = 0;
+    opener.addEventListener('resize', () => resizes++);
+    const {canvas, pixel, drawn} = drawnCanvas(opener.document);
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    childLayout.frame();
+    assert.equal(resizes, 0);
+
+    // Moving it there is a change of size, and it has to be drawn on to show there.
+    view.append(child.document.adoptNode(canvas));
+    await settle();
+    childLayout.frame();
+    assert.equal(resizes, 1);
+    assert.deepEqual(drawn, [pixel]);
+
+    childLayout.resize(canvas);
+    childLayout.frame();
+    assert.equal(resizes, 2);
+    assert.equal(drawn.length, 1);
+
+    // The panel returns after the connection has ended.
+    disconnect();
+    opener.document.body.append(opener.document.adoptNode(canvas));
+    openerLayout.frame();
+    assert.equal(resizes, 3);
+    assert.equal(drawn.length, 2);
+    openerLayout.resize(canvas);
+    openerLayout.frame();
+    childLayout.resize(canvas);
+    childLayout.frame();
+    assert.equal(resizes, 3);
+});
+
+test('a canvas that returns while the other window stays open is updated in the opener', async () => {
+    const {opener, child, view} = windows();
+    const openerLayout = withResizeObserver(opener);
+    withResizeObserver(child);
+    let resizes = 0;
+    opener.addEventListener('resize', () => resizes++);
+    const {canvas, drawn} = drawnCanvas(child.document);
+    view.append(canvas);
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    opener.document.body.append(opener.document.adoptNode(canvas));
+    await settle();
+    openerLayout.frame();
+    assert.equal(resizes, 1);
+    assert.equal(drawn.length, 1);
+    disconnect();
+});
+
+test('a canvas that keeps its own size does not resize the opener', async () => {
+    const {opener, child, view} = windows();
+    withResizeObserver(opener);
+    const childLayout = withResizeObserver(child);
+    let resizes = 0;
+    opener.addEventListener('resize', () => resizes++);
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    const {canvas, drawn} = drawnCanvas(child.document, false);
+    view.append(canvas);
+    await settle();
+    childLayout.frame();
+    assert.equal(resizes, 0);
+    assert.equal(drawn.length, 0);
+    disconnect();
+});
+
 // react-modal adds an element to the opener's body for each dialog, and removes it from there.
 function dialogOf(opener: InstanceType<typeof JSDOM>['window']) {
     const dialog = opener.document.createElement('div');
