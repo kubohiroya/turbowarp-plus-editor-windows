@@ -412,3 +412,15 @@ test('an input is committed in the opener when its window was closed by force', 
     assert.equal(row.childNodes.length, 0);
     assert.equal(opener.document.body.childNodes.length, 0);
 });
+
+test('a document whose window was closed by force answers with the opener window until it is disconnected', () => {
+    const {opener, child} = windows();
+    let own: unknown = child;
+    Object.defineProperty(Object.getPrototypeOf(child.document), 'defaultView', {configurable: true, get: () => own});
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    assert.equal(child.document.defaultView, child);
+    own = null;
+    assert.equal(child.document.defaultView, opener);
+    disconnect();
+    assert.equal(child.document.defaultView, null);
+});
