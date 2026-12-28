@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {JSDOM} from 'jsdom';
 import {connectOpenerDocument} from '../dist/opener-document.js';
+import {flushPendingSurfaceEdits, pendingSurfaceEdits} from '../dist/surfaces.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -219,4 +220,63 @@ test('a dialog still open when the other window closes stays open in the editor'
     assert.equal(opener.document.activeElement, dialog.firstChild);
     opener.document.body.removeChild(dialog);
     assert.equal(dialog.isConnected, false);
+});
+
+test('the save shortcut in the other window reaches the editor, and other keys stay there', () => {
+    const {opener, child, view} = windows();
+    const seen: string[] = [];
+    let handled = true;
+    opener.document.addEventListener('keydown', event => {
+        // The VM takes keys aimed at the document or its body as input to the project.
+        assert.equal(event.target, opener.document.documentElement);
+        seen.push(`${event.metaKey ? 'meta' : 'ctrl'}+${event.key}`);
+        if (handled) event.preventDefault();
+    });
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    const press = (init: KeyboardEventInit) => {
+        const event = new child.KeyboardEvent('keydown', {bubbles: true, cancelable: true, ...init});
+        view.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    assert.equal(press({key: 's', metaKey: true}), true);
+    assert.equal(press({key: 'S', ctrlKey: true}), true);
+    handled = false;
+    assert.equal(press({key: 's', ctrlKey: true}), false);
+    press({key: 's'});
+    press({key: 'z', metaKey: true});
+    press({key: 's', metaKey: true, altKey: true});
+    assert.deepEqual(seen, ['meta+s', 'ctrl+S', 'ctrl+s']);
+    disconnect();
+    press({key: 's', metaKey: true});
+    assert.equal(seen.length, 3);
+});
+
+test('an input in the other window is committed before saving, and keeps the focus', async () => {
+    const {opener, child, view} = windows();
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    const input = view.appendChild(child.document.createElement('input'));
+    const committed: string[] = [];
+    input.addEventListener('blur', () => committed.push(input.value));
+    input.focus();
+    input.value = 'typed';
+    await flushPendingSurfaceEdits();
+    assert.deepEqual(committed, ['typed']);
+    assert.equal(child.document.activeElement, input);
+
+    input.value = 'typed more';
+    disconnect();
+    assert.deepEqual(committed, ['typed', 'typed more']);
+    assert.equal(pendingSurfaceEdits.size, 0);
+});
+
+test('an input is committed once when the closing window has already lost its focus state', () => {
+    const {opener, child, view} = windows();
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    const input = view.appendChild(child.document.createElement('input'));
+    let commits = 0;
+    input.addEventListener('blur', () => commits++);
+    input.focus();
+    input.blur = () => {};
+    disconnect();
+    assert.equal(commits, 1);
 });

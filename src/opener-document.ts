@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
+import {pendingSurfaceEdits} from './surfaces.js';
 
 /**
  * Connects a document in another window to the editor document that renders into it.
@@ -15,6 +16,8 @@ import ReactDOM from 'react-dom';
  * - React 16 listens on the other document for every event it handles,
  * - a context menu opened from the other document is shown there while it is open,
  * - a dialog of the GUI that opens after input in the other document is shown there until it closes,
+ * - Ctrl+S or Cmd+S in the other document reaches the editor's shortcut handler,
+ * - an input being typed into there is committed before the project is saved and when the window closes,
  * - canvases created in the other document pass `instanceof HTMLCanvasElement` (paper.js checks it),
  * - optionally, styles the editor adds after the window opened are copied to it.
  */
@@ -248,6 +251,39 @@ function showDialogs(child: Document, opener: Document, view: Window & typeof gl
     };
 }
 
+/**
+ * The inputs of the Scratch GUI keep what is typed until they lose the focus. Commit that text when the
+ * project is about to be saved, and when the window closes, which does not always take the focus first.
+ */
+function commitInputs(child: Document, view: Window & typeof globalThis): () => void {
+    let focused: HTMLElement | null = null;
+    const focus = (event: Event) => { focused = event.target as HTMLElement; };
+    const blur = () => { focused = null; };
+    child.addEventListener('focus', focus, true);
+    child.addEventListener('blur', blur, true);
+    focused = child.activeElement === child.body ? null : child.activeElement as HTMLElement | null;
+    const commit = () => {
+        const element = focused;
+        if (!element) return null;
+        element.blur?.();
+        // An element of a closed window has no focus left to lose, so its handlers are told directly.
+        if (focused) element.dispatchEvent(new view.FocusEvent('blur'));
+        focused = null;
+        return element;
+    };
+    const forget = pendingSurfaceEdits.register(() => {
+        const element = commit();
+        // Saving does not interrupt the typing.
+        if (element?.isConnected) element.focus({preventScroll: true});
+    });
+    return () => {
+        forget();
+        commit();
+        child.removeEventListener('focus', focus, true);
+        child.removeEventListener('blur', blur, true);
+    };
+}
+
 /** Make React 16 listen on `child` for every event it handles. */
 function listenWithReact(child: Document): () => void {
     if (!/^16\./.test(ReactDOM.version ?? '')) return () => {};
@@ -299,6 +335,18 @@ export function connectOpenerDocument(child: Document, {
     child.addEventListener('keydown', repeatKey);
     stops.push(() => child.removeEventListener('keydown', repeatKey));
 
+    // The browser would save this window's page instead. The copy starts at the root element, because
+    // the VM takes keys on the document and its body as input to the project.
+    const repeatSave = (event: KeyboardEvent) => {
+        if (menus.size || event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) ||
+            event.key?.toLowerCase() !== 's') return;
+        const copy = copyKeyboardEvent(event, view);
+        opener.documentElement.dispatchEvent(copy);
+        if (copy.defaultPrevented) event.preventDefault();
+    };
+    child.addEventListener('keydown', repeatSave);
+    stops.push(() => child.removeEventListener('keydown', repeatSave));
+
     const requestMenu = () => { menuRequested = Date.now(); };
     child.addEventListener('contextmenu', requestMenu, true);
     stops.push(() => child.removeEventListener('contextmenu', requestMenu, true));
@@ -343,6 +391,8 @@ export function connectOpenerDocument(child: Document, {
     stops.push(listenWithReact(child));
     stops.push(acceptCanvases(view, child.defaultView));
     if (mirrorNewStyles) stops.push(mirrorStyles(child, opener));
+    // Last, so that it is the first to stop: the editor still hears the input's events then.
+    stops.push(commitInputs(child, view));
     let stopped = false;
     return () => {
         if (stopped) return;
