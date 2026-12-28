@@ -280,3 +280,28 @@ test('an input is committed once when the closing window has already lost its fo
     disconnect();
     assert.equal(commits, 1);
 });
+
+test('an input is committed in the opener when its window was closed by force', () => {
+    const {opener, child, view} = windows();
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    const row = view.appendChild(child.document.createElement('p'));
+    const input = row.appendChild(child.document.createElement('input'));
+    // A window closed by force delivers no events. Its elements work again once they are in the opener.
+    const dispatch = input.dispatchEvent;
+    input.blur = () => {};
+    input.dispatchEvent = event => input.ownerDocument === opener.document && dispatch.call(input, event);
+    const committed: string[] = [];
+    // React hears the event on the document, and an input for renaming goes away once it is committed.
+    opener.document.addEventListener('blur', event => {
+        committed.push((event.target as HTMLInputElement).value);
+        row.removeChild(input);
+    }, true);
+    dispatch.call(input, new child.FocusEvent('focus'));
+    input.value = 'typed';
+    disconnect();
+    assert.deepEqual(committed, ['typed']);
+    assert.equal(view.parentNode, child.document.body);
+    assert.equal(view.ownerDocument, child.document);
+    assert.equal(row.childNodes.length, 0);
+    assert.equal(opener.document.body.childNodes.length, 0);
+});
