@@ -7,13 +7,14 @@ import ReactDOM from 'react-dom';
  * Views moved to another window keep running in the editor's script realm, and parts of the
  * Scratch GUI wait for input on the editor's global `document` and `window`: the sprite list's
  * drag sorting, the paint editor's drawing (paper.js), and the context menus, which are portaled
- * into the editor's `document.body`. React 16 also listens per document, and only on the
+ * into the editor's `document.body`, as are the GUI's dialogs (react-modal). React 16 also listens per document, and only on the
  * documents where an element with that handler was created. This connection fills those gaps
  * without changing the views:
  *
  * - mouse and touch input in the other document is repeated on the editor document,
  * - React 16 listens on the other document for every event it handles,
  * - a context menu opened from the other document is shown there while it is open,
+ * - a dialog of the GUI that opens after input in the other document is shown there until it closes,
  * - canvases created in the other document pass `instanceof HTMLCanvasElement` (paper.js checks it),
  * - optionally, styles the editor adds after the window opened are copied to it.
  */
@@ -33,6 +34,14 @@ const visibleMenu = 'react-contextmenu--visible';
 // A menu that becomes visible this long after a context menu event in the other document is its menu.
 const menuDelay = 1000;
 const mirrored = 'data-tw-opener-style';
+// The class react-modal puts on the element it adds to the body for each dialog.
+const dialogPortal = 'ReactModalPortal';
+// Input that tells which window the person is working in. Moving the pointer over a window does not.
+const useEvents = ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown'] as const;
+// The document used last, for each opener.
+const lastUsed = new WeakMap<Document, Document>();
+// Input repeated on an opener, which is not its own.
+const repeated = new WeakSet<Event>();
 
 // Every event React 16 handles through a document listener, as element properties.
 const reactHandlers = [
@@ -162,6 +171,83 @@ function acceptCanvases(view: Window & typeof globalThis, child: Window | null):
     return () => { realms.delete(child); };
 }
 
+// The dialogs of each opener's body that are shown in another window.
+const awayDialogs = new WeakMap<HTMLElement, Set<Node>>();
+
+/** react-modal removes a dialog from the opener's body, wherever it is shown. Let that work for `dialog`. */
+function removableFromBody(body: HTMLElement, dialog: Node): () => void {
+    let away = awayDialogs.get(body);
+    if (!away) {
+        const dialogs = away = new Set();
+        awayDialogs.set(body, dialogs);
+        body.removeChild = function<T extends Node>(node: T): T {
+            const parent = dialogs.has(node) && node.parentNode;
+            return parent && parent !== body ? parent.removeChild(node) :
+                Object.getPrototypeOf(body).removeChild.call(body, node);
+        };
+    }
+    away.add(dialog);
+    return () => {
+        away.delete(dialog);
+        if (away.size || awayDialogs.get(body) !== away) return;
+        awayDialogs.delete(body);
+        delete (body as Partial<HTMLElement>).removeChild;
+    };
+}
+
+/** Show the dialogs that open after input in `child` there. Returns a function that gives the open ones back. */
+function showDialogs(child: Document, opener: Document, view: Window & typeof globalThis): () => void {
+    const use = (event: Event) => {
+        if (!repeated.has(event)) lastUsed.set(opener, event.currentTarget as Document);
+    };
+    for (const type of useEvents) {
+        child.addEventListener(type, use, true);
+        opener.addEventListener(type, use, true);
+    }
+    const shown = new Map<HTMLElement, {forget(): void; focused: Element | null}>();
+    const observer = new view.MutationObserver(records => {
+        if (lastUsed.get(opener) !== child) return;
+        for (const node of records.flatMap(record => [...record.addedNodes])) {
+            if (!isElement(node) || !node.classList.contains(dialogPortal) || node.parentNode !== opener.body) continue;
+            const dialog = node as HTMLElement;
+            // Moving an element to another document takes the focus from it.
+            const inside = dialog.contains(opener.activeElement) ? opener.activeElement as HTMLElement : null;
+            shown.set(dialog, {forget: removableFromBody(opener.body, dialog), focused: child.activeElement});
+            child.body.appendChild(child.adoptNode(dialog));
+            inside?.focus({preventScroll: true});
+        }
+    });
+    observer.observe(opener.body, {childList: true});
+    const closed = new (child.defaultView?.MutationObserver ?? view.MutationObserver)(() => {
+        for (const [dialog, {forget, focused}] of shown) {
+            if (dialog.parentNode === child.body) continue;
+            shown.delete(dialog);
+            forget();
+            if (focused?.isConnected) (focused as HTMLElement).focus?.({preventScroll: true});
+        }
+    });
+    closed.observe(child.body, {childList: true});
+    return () => {
+        observer.disconnect();
+        closed.disconnect();
+        for (const type of useEvents) {
+            child.removeEventListener(type, use, true);
+            opener.removeEventListener(type, use, true);
+        }
+        if (lastUsed.get(opener) === child) lastUsed.delete(opener);
+        for (const [dialog, {forget}] of shown) {
+            // A dialog still open, such as a recording, stays open in the editor.
+            if (dialog.parentNode === child.body) {
+                opener.body.appendChild(opener.adoptNode(dialog));
+                // Its keys, such as Escape, work only while the focus is inside.
+                dialog.querySelector<HTMLElement>('[tabindex]')?.focus({preventScroll: true});
+            }
+            forget();
+        }
+        shown.clear();
+    };
+}
+
 /** Make React 16 listen on `child` for every event it handles. */
 function listenWithReact(child: Document): () => void {
     if (!/^16\./.test(ReactDOM.version ?? '')) return () => {};
@@ -195,6 +281,7 @@ export function connectOpenerDocument(child: Document, {
         const copy = event.type.startsWith('touch') ?
             copyTouchEvent(event as TouchEvent, view) : copyMouseEvent(event as MouseEvent, view);
         if (!copy) return;
+        repeated.add(copy);
         opener.dispatchEvent(copy);
         if (copy.defaultPrevented && event.cancelable) event.preventDefault();
     };
@@ -205,6 +292,7 @@ export function connectOpenerDocument(child: Document, {
     const repeatKey = (event: KeyboardEvent) => {
         if (!menus.size) return;
         const copy = copyKeyboardEvent(event, view);
+        repeated.add(copy);
         opener.dispatchEvent(copy);
         if (copy.defaultPrevented) event.preventDefault();
     };
@@ -251,6 +339,7 @@ export function connectOpenerDocument(child: Document, {
         });
     }
 
+    if (view.MutationObserver) stops.push(showDialogs(child, opener, view));
     stops.push(listenWithReact(child));
     stops.push(acceptCanvases(view, child.defaultView));
     if (mirrorNewStyles) stops.push(mirrorStyles(child, opener));

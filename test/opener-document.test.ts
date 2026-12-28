@@ -152,3 +152,71 @@ test('canvases from the other window count as canvases of the opener while it is
     disconnect();
     assert.equal(canvas instanceof opener.HTMLCanvasElement, false);
 });
+
+// react-modal adds an element to the opener's body for each dialog, and removes it from there.
+function dialogOf(opener: InstanceType<typeof JSDOM>['window']) {
+    const dialog = opener.document.createElement('div');
+    dialog.className = 'ReactModalPortal';
+    dialog.innerHTML = '<div tabindex="-1">Record</div>';
+    opener.document.body.appendChild(dialog);
+    (dialog.firstChild as HTMLElement).focus();
+    return dialog;
+}
+
+test('a dialog that opens after input in the other window is shown there until it closes', async () => {
+    const {opener, child, view} = windows();
+    const button = child.document.createElement('button');
+    view.append(button);
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    button.focus();
+    button.dispatchEvent(new child.MouseEvent('mousedown', {bubbles: true}));
+    button.click();
+    const dialog = dialogOf(opener);
+    await settle();
+    assert.equal(dialog.parentNode, child.document.body);
+    assert.equal(child.document.activeElement, dialog.firstChild);
+
+    // react-modal removes it from the opener's body, and focus goes back to where the person was.
+    opener.document.body.removeChild(dialog);
+    await settle();
+    assert.equal(dialog.isConnected, false);
+    assert.equal(child.document.activeElement, button);
+    assert.equal(Object.hasOwn(opener.document.body, 'removeChild'), false);
+    disconnect();
+});
+
+test('a dialog that opens after input in the editor stays there', async () => {
+    const {opener, child, view} = windows();
+    const other = windows().child;
+    const stops = [child, other].map(window => connectOpenerDocument(window.document, {opener: opener.document}));
+    view.dispatchEvent(new child.MouseEvent('mousedown', {bubbles: true}));
+    opener.document.body.dispatchEvent(new opener.MouseEvent('mousedown', {bubbles: true}));
+    // Moving the pointer over the other window is not working in it.
+    view.dispatchEvent(new child.MouseEvent('mousemove', {bubbles: true}));
+    const dialog = dialogOf(opener);
+    await settle();
+    assert.equal(dialog.parentNode, opener.document.body);
+    dialog.remove();
+
+    // Of two other windows, the one used last shows the dialog.
+    view.dispatchEvent(new child.MouseEvent('mousedown', {bubbles: true}));
+    other.document.body.dispatchEvent(new other.MouseEvent('mousedown', {bubbles: true}));
+    const second = dialogOf(opener);
+    await settle();
+    assert.equal(second.parentNode, other.document.body);
+    for (const stop of stops) stop();
+});
+
+test('a dialog still open when the other window closes stays open in the editor', async () => {
+    const {opener, child, view} = windows();
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    view.dispatchEvent(new child.MouseEvent('mousedown', {bubbles: true}));
+    const dialog = dialogOf(opener);
+    await settle();
+    assert.equal(dialog.parentNode, child.document.body);
+    disconnect();
+    assert.equal(dialog.parentNode, opener.document.body);
+    assert.equal(opener.document.activeElement, dialog.firstChild);
+    opener.document.body.removeChild(dialog);
+    assert.equal(dialog.isConnected, false);
+});
