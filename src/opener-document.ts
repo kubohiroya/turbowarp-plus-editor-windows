@@ -18,6 +18,7 @@ import {pendingSurfaceEdits} from './surfaces.js';
  * - a dialog of the GUI that opens after input in the other document is shown there until it closes,
  * - Ctrl+S or Cmd+S in the other document reaches the editor's shortcut handler,
  * - an input being typed into there is committed before the project is saved and when the window closes,
+ * - the other document still has a window, the editor's, after its own was closed by force,
  * - canvases created in the other document pass `instanceof HTMLCanvasElement` (paper.js checks it),
  * - optionally, styles the editor adds after the window opened are copied to it.
  */
@@ -172,6 +173,19 @@ function acceptCanvases(view: Window & typeof globalThis, child: Window | null):
     }
     realms.add(child);
     return () => { realms.delete(child); };
+}
+
+/**
+ * A window closed by force leaves its document without a window until the editor notices and takes the views back.
+ * paper.js reads the canvas position from that window on every mouse move in the editor. Answer with the editor's
+ * window meanwhile.
+ */
+function keepWindow(child: Document, view: Window & typeof globalThis): () => void {
+    const prototype = Object.getPrototypeOf(child);
+    Object.defineProperty(child, 'defaultView', {
+        configurable: true, get: () => Reflect.get(prototype, 'defaultView', child) ?? view
+    });
+    return () => { delete (child as {defaultView?: unknown}).defaultView; };
 }
 
 // The dialogs of each opener's body that are shown in another window.
@@ -413,6 +427,7 @@ export function connectOpenerDocument(child: Document, {
     if (view.MutationObserver) stops.push(showDialogs(child, opener, view));
     stops.push(listenWithReact(child));
     stops.push(acceptCanvases(view, child.defaultView));
+    stops.push(keepWindow(child, view));
     if (mirrorNewStyles) stops.push(mirrorStyles(child, opener));
     // Last, so that it is the first to stop: the editor still hears the input's events then.
     stops.push(commitInputs(child, view));
