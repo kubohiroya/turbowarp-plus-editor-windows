@@ -34,6 +34,55 @@ test('mouse input in the other window is repeated on the opener document', () =>
     assert.equal(seen.length, 1);
 });
 
+test('touch input is copied and cancellation reaches the child when construction is supported', () => {
+    const {opener, child, view} = windows();
+    opener.Touch = class {
+        constructor(init: TouchInit) { Object.assign(this, init); }
+    };
+    const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+    const seen: TouchEvent[] = [];
+    opener.document.addEventListener('touchend', event => {
+        seen.push(event as TouchEvent);
+        event.preventDefault();
+    });
+    const event = new child.TouchEvent('touchend', {
+        bubbles: true, cancelable: true, changedTouches: [{identifier: 1, target: view, clientX: 34}]
+    });
+    view.dispatchEvent(event);
+    disconnect();
+    assert.equal(seen.length, 1);
+    assert.ok(seen[0] instanceof opener.TouchEvent);
+    assert.ok(seen[0].changedTouches[0] instanceof opener.Touch);
+    assert.equal(seen[0].changedTouches[0].clientX, 34);
+    assert.equal(event.defaultPrevented, true);
+});
+
+for (const type of ['Touch', 'TouchEvent']) {
+    test(`touch stays in the child when WebKit exposes a non-constructible ${type}`, () => {
+        const {opener, child, view} = windows();
+        const errors: string[] = [];
+        child.addEventListener('error', event => {
+            errors.push(event.message);
+            event.preventDefault();
+        });
+        opener.Touch = class {};
+        opener[type] = class {
+            constructor() { throw new opener.TypeError('Illegal constructor'); }
+        };
+        const disconnect = connectOpenerDocument(child.document, {opener: opener.document});
+        let forwarded = 0;
+        opener.document.addEventListener('touchstart', () => forwarded++);
+        const event = new child.TouchEvent('touchstart', {
+            bubbles: true, cancelable: true, touches: [{identifier: 1, target: view}]
+        });
+        view.dispatchEvent(event);
+        disconnect();
+        assert.deepEqual(errors, []);
+        assert.equal(forwarded, 0);
+        assert.equal(event.defaultPrevented, false);
+    });
+}
+
 test('input in the opener document itself is not repeated', () => {
     const {opener} = windows();
     let count = 0;

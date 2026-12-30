@@ -75,18 +75,23 @@ function copyMouseEvent(event: MouseEvent, view: Window & typeof globalThis): Mo
 }
 
 function copyTouchEvent(event: TouchEvent, view: Window & typeof globalThis): TouchEvent | null {
-    // Safari has no Touch constructor; touch input from the other window then stays there.
     if (typeof view.Touch !== 'function' || typeof view.TouchEvent !== 'function') return null;
     const touches = (list: TouchList) => Array.from(list, touch => new view.Touch({
         identifier: touch.identifier, target: touch.target, clientX: touch.clientX, clientY: touch.clientY,
         screenX: touch.screenX, screenY: touch.screenY, pageX: touch.pageX, pageY: touch.pageY,
         radiusX: touch.radiusX, radiusY: touch.radiusY, rotationAngle: touch.rotationAngle, force: touch.force
     }));
-    return new view.TouchEvent(event.type, {
-        bubbles: true, cancelable: event.cancelable, view, touches: touches(event.touches),
-        targetTouches: touches(event.targetTouches), changedTouches: touches(event.changedTouches),
-        ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey, metaKey: event.metaKey
-    });
+    try {
+        return new view.TouchEvent(event.type, {
+            bubbles: true, cancelable: event.cancelable, view, touches: touches(event.touches),
+            targetTouches: touches(event.targetTouches), changedTouches: touches(event.changedTouches),
+            ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey, metaKey: event.metaKey
+        });
+    } catch (error) {
+        // WebKit can expose Touch or TouchEvent but reject construction. Keep the input in the child.
+        if (error instanceof view.TypeError) return null;
+        throw error;
+    }
 }
 
 function copyKeyboardEvent(event: KeyboardEvent, view: Window & typeof globalThis): KeyboardEvent {
