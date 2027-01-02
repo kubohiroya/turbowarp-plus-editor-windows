@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import {dialogAction, dialogActions} from './dialog-actions.js';
+export {dialogAction, dialogActions, type DialogAction} from './dialog-actions.js';
 
 /**
  * The one dialog frame every TurboWarp Plus Editor feature uses. It takes the shape of the GUI's own
@@ -37,7 +38,17 @@ export interface PlusDialog {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-let nextId = 0;
+const documentIds = new WeakMap<Document, number>();
+
+function nextTitleId(document: Document) {
+    let counter = documentIds.get(document) ?? 0;
+    let id: string;
+    do {
+        id = `tw-plus-dialog-title-${++counter}`;
+    } while (document.getElementById?.(id));
+    documentIds.set(document, counter);
+    return id;
+}
 
 /** The × drawn in the header: two strokes, so it follows the header text colour. */
 export function closeIcon(document: Document) {
@@ -57,7 +68,7 @@ export function createPlusDialog(document: Document, options: PlusDialogOptions)
     const dialog = document.createElement('dialog');
     dialog.className = className ? `tw-plus-dialog ${className}` : 'tw-plus-dialog';
     dialog.dataset.size = size;
-    const titleId = `tw-plus-dialog-title-${++nextId}`;
+    const titleId = nextTitleId(document);
     dialog.setAttribute('aria-labelledby', titleId);
 
     const header = document.createElement('header');
