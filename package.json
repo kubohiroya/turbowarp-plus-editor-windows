@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-windows",
-  "version": "0.3.16",
+  "version": "0.3.17",
   "description": "In-page windows, title bars, menus, dialog actions, external surfaces and transfers for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -13,6 +13,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./dialog": {
+      "types": "./dist/dialog.d.ts",
+      "default": "./dist/dialog.js"
+    },
+    "./platform": {
+      "types": "./dist/platform.d.ts",
+      "default": "./dist/platform.js"
     },
     "./surfaces": {
       "types": "./dist/surfaces.d.ts",
