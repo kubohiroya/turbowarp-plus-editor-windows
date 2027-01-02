@@ -18,6 +18,10 @@
       "types": "./dist/dialog.d.ts",
       "default": "./dist/dialog.js"
     },
+    "./platform": {
+      "types": "./dist/platform.d.ts",
+      "default": "./dist/platform.js"
+    },
     "./surfaces": {
       "types": "./dist/surfaces.d.ts",
       "default": "./dist/surfaces.js"
